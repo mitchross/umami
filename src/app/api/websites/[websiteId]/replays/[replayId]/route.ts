@@ -1,4 +1,4 @@
-import { restoreReplayEventFragments } from '@/lib/replay';
+import { dedupeReplayChunks, restoreReplayEventFragments } from '@/lib/replay';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { canViewAuthenticatedWebsite } from '@/permissions';
@@ -91,10 +91,11 @@ export async function GET(
     return unauthorized();
   }
 
-  const [chunks, pages] = await Promise.all([
+  const [storedChunks, pages] = await Promise.all([
     getReplayChunks(websiteId, replayId, { endAt, endChunkIndex }),
     getReplayPages(websiteId, replayId),
   ]);
+  const chunks = dedupeReplayChunks(storedChunks);
   const allEvents = restoreReplayEventFragments(
     mergeReplayEvents(chunks, { until, endChunkIndex, endEventIndex }),
   );

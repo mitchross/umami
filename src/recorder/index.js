@@ -58,6 +58,10 @@ import { addCustomEvent, record } from 'rrweb';
     'touchstart',
   ];
   const REPLAY_HELD_MAX_EVENTS = 2000;
+  const REPLAY_STORAGE_KEY = `umami.replay.${website}`;
+  const REPLAY_STORAGE_MAX_CHARS = 4000000;
+  // Browsers fail keepalive fetches once a page has 64KB of them in flight.
+  const KEEPALIVE_BUDGET = 60000;
   const HEATMAP_FLUSH_EVENT_COUNT = 20;
   const HEATMAP_FLUSH_INTERVAL = 5000;
 
@@ -80,8 +84,38 @@ import { addCustomEvent, record } from 'rrweb';
   let heatmapStarted = false;
   let replayHumanInputSeen = false;
   let replayHeldEvents = [];
+  const replayPending = new Map();
+  let replayStoredChunks = false;
+  let keepaliveBytes = 0;
 
   const getSessionCache = () => window.umami?.getSession?.()?.cache;
+
+  const getVisitId = () => {
+    try {
+      const claims = getSessionCache().split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+
+      return JSON.parse(atob(claims)).visitId || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const readReplayStore = () => {
+    try {
+      return JSON.parse(sessionStorage.getItem(REPLAY_STORAGE_KEY)) || {};
+    } catch {
+      return {};
+    }
+  };
+
+  const writeReplayStore = store => {
+    try {
+      sessionStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(store));
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const getPayloadBody = (type, payload) =>
     JSON.stringify({
@@ -140,13 +174,15 @@ import { addCustomEvent, record } from 'rrweb';
   const sendPayload = (type, payload, useKeepalive = false) => {
     const cache = getSessionCache();
 
-    if (!cache) return;
+    if (!cache) return null;
 
     const body = getPayloadBody(type, payload);
+    const size = getPayloadSize(body);
+    const keepalive = useKeepalive && keepaliveBytes + size <= KEEPALIVE_BUDGET;
 
-    const keepalive = useKeepalive && getPayloadSize(body) < 60000;
+    if (keepalive) keepaliveBytes += size;
 
-    return fetch(endpoint, {
+    const request = fetch(endpoint, {
       keepalive,
       method: 'POST',
       body,
@@ -155,20 +191,91 @@ import { addCustomEvent, record } from 'rrweb';
         'x-umami-cache': cache,
       },
       credentials: 'omit',
-    }).catch(() => {});
+    }).then(
+      () => true,
+      () => false,
+    );
+
+    request.then(() => {
+      if (keepalive) keepaliveBytes -= size;
+    });
+
+    return { keepalive, request };
   };
 
-  const sendReplayChunk = (events, timestamp, useKeepalive = false) => {
+  const removeStoredChunk = id => {
+    const store = readReplayStore();
+
+    if (store.chunks?.some(chunk => chunk.id === id)) {
+      writeReplayStore({ ...store, chunks: store.chunks.filter(chunk => chunk.id !== id) });
+    }
+  };
+
+  const sendReplayChunk = (events, timestamp, useKeepalive = false, id = getReplayFragmentId()) => {
     replayLastChunkIndex = Math.max(replayLastChunkIndex, timestamp);
 
-    sendPayload(
-      'record',
-      {
-        events,
-        timestamp,
-      },
-      useKeepalive,
-    );
+    const sent = sendPayload('record', { events, timestamp }, useKeepalive);
+
+    if (!sent || sent.keepalive) return;
+
+    // Keep the chunk until the server answers so persistReplay() can save it if navigation aborts it.
+    replayPending.set(id, { id, timestamp, events });
+
+    sent.request.then(answered => {
+      replayPending.delete(id);
+      if (answered && replayStoredChunks) removeStoredChunk(id);
+    });
+  };
+
+  // On page exit, save unanswered chunks for the next page of the same visit to resend.
+  const persistReplay = () => {
+    const visit = getVisitId();
+
+    if (!visit) return;
+
+    const store = readReplayStore();
+    const sameVisit = store.visit === visit;
+    // Merge with stored chunks: a later exit event (pagehide, then hidden) runs after aborts emptied replayPending.
+    const unanswered = new Map(((sameVisit && store.chunks) || []).map(chunk => [chunk.id, chunk]));
+    const chunks = [];
+    let chars = 0;
+
+    for (const [id, chunk] of replayPending) unanswered.set(id, chunk);
+
+    for (const chunk of unanswered.values()) {
+      chars += JSON.stringify(chunk.events).length;
+      if (chars > REPLAY_STORAGE_MAX_CHARS) break;
+      chunks.push(chunk);
+    }
+
+    const next = {
+      visit,
+      human: replayHumanInputSeen || (sameVisit && store.human === true),
+      last: Math.max(replayLastChunkIndex, (sameVisit && store.last) || 0),
+    };
+
+    replayStoredChunks = !!chunks.length && writeReplayStore({ ...next, chunks });
+
+    if (!replayStoredChunks) writeReplayStore({ ...next, chunks: [] });
+  };
+
+  // Restore the visit's human-input flag and chunk counter, then resend chunks the last page lost.
+  const restoreReplay = () => {
+    const visit = getVisitId();
+    const store = readReplayStore();
+
+    if (!visit || store.visit !== visit) {
+      if (store.visit) writeReplayStore({});
+      return;
+    }
+
+    replayHumanInputSeen = store.human === true;
+    replayLastChunkIndex = Math.max(replayLastChunkIndex, Number(store.last) || 0);
+    writeReplayStore({ ...store, chunks: [] });
+
+    (store.chunks || []).forEach(chunk => {
+      sendReplayChunk(chunk.events, chunk.timestamp, false, chunk.id);
+    });
   };
 
   const getReplayEventFragments = (event, chunkTimestamp) => {
@@ -501,6 +608,7 @@ import { addCustomEvent, record } from 'rrweb';
     replayHumanInputSeen = true;
     replayStartTime = Date.now();
     removeHumanInputListeners();
+    persistReplay();
 
     const held = replayHeldEvents;
     replayHeldEvents = [];
@@ -521,9 +629,11 @@ import { addCustomEvent, record } from 'rrweb';
   const beginReplayCapture = () => {
     replayStartTime = Date.now();
 
-    REPLAY_HUMAN_INPUT_EVENTS.forEach(type => {
-      document.addEventListener(type, onHumanInput, { capture: true, passive: true });
-    });
+    if (!replayHumanInputSeen) {
+      REPLAY_HUMAN_INPUT_EVENTS.forEach(type => {
+        document.addEventListener(type, onHumanInput, { capture: true, passive: true });
+      });
+    }
 
     replayFlushTimer = setInterval(() => flushReplay(), REPLAY_FLUSH_INTERVAL);
 
@@ -750,27 +860,32 @@ import { addCustomEvent, record } from 'rrweb';
       beginHeatmapCapture();
     }
 
+    // A visit that already showed human input records from the first event, and lost chunks go first.
+    if (replayEnabled) {
+      restoreReplay();
+    }
+
     if (shouldRecordReplay) {
       beginReplayCapture();
     }
 
-    if (!shouldRecordHeatmap && !shouldRecordReplay) {
+    if (!shouldRecordHeatmap && !shouldRecordReplay && !replayPending.size) {
       return;
     }
 
+    const onPageExit = () => {
+      flushReplay(true);
+      if (replayEnabled) persistReplay();
+    };
+
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        flushReplay(true);
+        onPageExit();
       }
     });
 
-    window.addEventListener('pagehide', () => {
-      flushReplay(true);
-    });
-
-    window.addEventListener('beforeunload', () => {
-      flushReplay(true);
-    });
+    window.addEventListener('pagehide', onPageExit);
+    window.addEventListener('beforeunload', onPageExit);
   };
 
   const bootstrap = async () => {

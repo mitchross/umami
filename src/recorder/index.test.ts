@@ -22,6 +22,14 @@ const mouseMove = { type: 3, timestamp: 3, data: { source: 1, positions: [{ x: 9
 
 let listeners: Record<string, ((event: any) => void)[]>;
 let uploads: any[][];
+let requests: { timestamp: number; keepalive: boolean; events: any[] }[];
+let cacheToken: string;
+let hang: boolean;
+let aborts: (() => void)[];
+
+const tokenFor = (visitId: string) => `h.${btoa(JSON.stringify({ visitId }))}.s`;
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const stored = () => JSON.parse(sessionStorage.getItem('umami.replay.website-1') || '{}');
 
 function emit(event: any) {
   rrweb.state.emit?.({ ...event });
@@ -34,6 +42,7 @@ function fire(type: string, isTrusted = true) {
 }
 
 async function startRecorder() {
+  listeners = {};
   vi.resetModules();
   await import('./index.js');
   await vi.waitFor(() => expect(rrweb.record).toHaveBeenCalled());
@@ -43,6 +52,11 @@ describe('recorder human input gate', () => {
   beforeEach(() => {
     listeners = {};
     uploads = [];
+    requests = [];
+    cacheToken = 'token';
+    hang = false;
+    aborts = [];
+    sessionStorage.clear();
     rrweb.state.emit = null;
     rrweb.record.mockClear();
     rrweb.record.takeFullSnapshot.mockClear();
@@ -58,7 +72,7 @@ describe('recorder human input gate', () => {
     vi.spyOn(window, 'addEventListener').mockImplementation(capture as any);
 
     (window as any).umamiConfig = { websiteId: 'website-1', hostUrl: 'https://umami.test' };
-    (window as any).umami = { getSession: () => ({ cache: 'token' }) };
+    (window as any).umami = { getSession: () => ({ cache: cacheToken }) };
 
     vi.stubGlobal(
       'fetch',
@@ -69,8 +83,14 @@ describe('recorder human input gate', () => {
           );
         }
 
-        uploads.push(JSON.parse(String(init?.body)).payload.events);
-        return new Response('{}');
+        const { payload } = JSON.parse(String(init?.body));
+        uploads.push(payload.events);
+        requests.push({ ...payload, keepalive: !!init?.keepalive });
+        // A hanging upload stands in for one the browser aborts when the page navigates away.
+        if (!hang) return new Response('{}');
+        return new Promise<Response>((_, reject) =>
+          aborts.push(() => reject(new TypeError('aborted'))),
+        );
       }),
     );
   });
@@ -174,5 +194,153 @@ describe('recorder human input gate', () => {
 
     expect(uploads.every(chunk => chunk.length <= 200)).toBe(true);
     expect(uploads.flat()).toHaveLength(453);
+  });
+  test('a link click that navigates away keeps the first page, and later pages skip the gate', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    hang = true;
+    fire('mousedown');
+    fire('pagehide');
+
+    const page1 = requests.map(request => request.timestamp);
+    expect(stored().chunks.map((chunk: any) => chunk.events.map((e: any) => e.type))).toEqual([
+      [4],
+      [2],
+      [5],
+    ]);
+
+    // Next page load in the same tab and visit.
+    hang = false;
+    uploads = [];
+    requests = [];
+    await startRecorder();
+
+    expect(uploads).toEqual([
+      [meta],
+      [snapshot],
+      [
+        expect.objectContaining({
+          type: 5,
+          data: expect.objectContaining({ tag: 'umami:human-input' }),
+        }),
+      ],
+    ]);
+    expect(requests.map(request => request.timestamp)).toEqual(page1);
+
+    emit({ ...meta, timestamp: 10 });
+    emit({ ...snapshot, timestamp: 11 });
+
+    expect(uploads.map(chunk => chunk.map(event => event.type))).toEqual([[4], [2], [5], [4], [2]]);
+    expect(listeners.mousedown ?? []).toHaveLength(0);
+
+    const timestamps = requests.map(request => request.timestamp);
+    expect(timestamps).toEqual([...timestamps].sort((a, b) => a - b));
+    expect(new Set(timestamps).size).toBe(timestamps.length);
+    expect(Math.min(...timestamps.slice(3))).toBeGreaterThan(Math.max(...page1));
+
+    await settle();
+    expect(stored().chunks).toEqual([]);
+  });
+
+  test('discards stored chunks and keeps the gate when the visit changed', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    hang = true;
+    fire('mousedown');
+    fire('pagehide');
+
+    hang = false;
+    uploads = [];
+    cacheToken = tokenFor('visit-2');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    fire('pagehide');
+
+    expect(uploads).toEqual([]);
+    expect(stored().chunks ?? []).toEqual([]);
+  });
+
+  test('a visit with no human input stays gated on the next page', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    fire('pagehide');
+
+    await startRecorder();
+    emit(meta);
+    emit(snapshot);
+    fire('pagehide');
+
+    expect(uploads).toEqual([]);
+  });
+
+  test('does not store chunks the server already answered', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    fire('mousedown');
+    await settle();
+    fire('pagehide');
+
+    expect(stored()).toMatchObject({ visit: 'visit-1', human: true, chunks: [] });
+
+    uploads = [];
+    await startRecorder();
+    expect(uploads).toEqual([]);
+  });
+
+  test('keeps exit uploads within the keepalive budget and stores the rest', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    fire('scroll');
+    await settle();
+
+    const filler = (i: number) => ({
+      type: 3,
+      timestamp: 100 + i,
+      data: { source: 3, x: 'x'.repeat(400) },
+    });
+    hang = true;
+    for (let i = 0; i < 90; i++) emit(filler(i));
+    fire('beforeunload');
+    for (let i = 90; i < 140; i++) emit(filler(i));
+    fire('pagehide');
+
+    const exits = requests.slice(-2);
+    expect(exits.map(request => request.keepalive)).toEqual([true, false]);
+    expect(stored().chunks).toHaveLength(1);
+    expect(stored().chunks[0].timestamp).toBe(exits[1].timestamp);
+  });
+  test('keeps stored chunks when the aborts land before a later hidden event', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    hang = true;
+    fire('mousedown');
+    fire('pagehide');
+    // Chrome order on navigation: pagehide, then in-flight fetches reject, then visibilitychange.
+    for (const abort of aborts) abort();
+    await settle();
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    fire('visibilitychange');
+
+    expect(stored().chunks).toHaveLength(3);
   });
 });
