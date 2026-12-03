@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   canReplayEvents,
+  dedupeReplayChunks,
   formatReplayOffset,
   getReplayEventCount,
   getReplayFrameSize,
@@ -292,4 +293,24 @@ test('parseReplaySpeed only accepts offered speeds', () => {
   expect(parseReplaySpeed('4', [1, 2, 4, 8])).toBe(4);
   expect(parseReplaySpeed('3', [1, 2, 4, 8])).toBe(null);
   expect(parseReplaySpeed(null, [1, 2, 4, 8])).toBe(null);
+});
+
+test('dedupeReplayChunks drops a chunk the recorder resent after a navigation', () => {
+  const chunk = (chunkIndex: number, startedAt: number, x = 1) => ({
+    chunkIndex,
+    eventCount: 1,
+    startedAt: new Date(startedAt),
+    endedAt: new Date(startedAt),
+    events: [{ type: 3, timestamp: startedAt, data: { x } }],
+  });
+
+  expect(
+    dedupeReplayChunks([
+      chunk(1, 1000),
+      chunk(1, 1000),
+      chunk(1, 1000, 2),
+      chunk(1, 2000),
+      chunk(2, 1000),
+    ]),
+  ).toEqual([chunk(1, 1000), chunk(1, 1000, 2), chunk(1, 2000), chunk(2, 1000)]);
 });
