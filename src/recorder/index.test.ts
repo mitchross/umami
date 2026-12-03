@@ -26,6 +26,7 @@ let requests: { timestamp: number; keepalive: boolean; events: any[] }[];
 let cacheToken: string;
 let hang: boolean;
 let aborts: (() => void)[];
+let failStatus: number | null;
 
 const tokenFor = (visitId: string) => `h.${btoa(JSON.stringify({ visitId }))}.s`;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -56,6 +57,7 @@ describe('recorder human input gate', () => {
     cacheToken = 'token';
     hang = false;
     aborts = [];
+    failStatus = null;
     sessionStorage.clear();
     rrweb.state.emit = null;
     rrweb.record.mockClear();
@@ -87,6 +89,7 @@ describe('recorder human input gate', () => {
         uploads.push(payload.events);
         requests.push({ ...payload, keepalive: !!init?.keepalive });
         // A hanging upload stands in for one the browser aborts when the page navigates away.
+        if (failStatus) return new Response('{}', { status: failStatus });
         if (!hang) return new Response('{}');
         return new Promise<Response>((_, reject) =>
           aborts.push(() => reject(new TypeError('aborted'))),
@@ -96,6 +99,7 @@ describe('recorder human input gate', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     delete (window as any).umamiConfig;
     delete (window as any).umami;
@@ -342,5 +346,88 @@ describe('recorder human input gate', () => {
     fire('visibilitychange');
 
     expect(stored().chunks).toHaveLength(3);
+  });
+  test('a resend that fails stays stored and is tried again on the next page', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    hang = true;
+    fire('mousedown');
+    fire('pagehide');
+    for (const abort of aborts) abort();
+
+    // Page 2 resends, but the network fails while the page is still open.
+    aborts = [];
+    await startRecorder();
+    for (const abort of aborts) abort();
+    await settle();
+    expect(stored().chunks).toHaveLength(3);
+
+    hang = false;
+    uploads = [];
+    await startRecorder();
+    expect(uploads.map(chunk => chunk.map(event => event.type))).toEqual([[4], [2], [5]]);
+    await settle();
+    expect(stored().chunks).toEqual([]);
+  });
+
+  test('keeps the human-input chunk when the held events are too big to store', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    const text = 'x'.repeat(100_000);
+    for (let i = 0; i < 41; i++) emit({ type: 3, timestamp: 10 + i, data: { source: 0, text } });
+    hang = true;
+    fire('mousedown');
+    fire('pagehide');
+
+    const chunks = stored().chunks;
+    expect(JSON.stringify(chunks).length).toBeLessThan(4_200_000);
+    expect(chunks.at(-1).events[0].data.tag).toBe('umami:human-input');
+  });
+  test('a 5xx answer keeps the stored chunk for the next page', async () => {
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    hang = true;
+    fire('mousedown');
+    fire('pagehide');
+
+    hang = false;
+    failStatus = 500;
+    await startRecorder();
+    await settle();
+
+    expect(stored().chunks).toHaveLength(3);
+  });
+
+  test('drops the largest chunks first when storage is full', async () => {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (value.length > 100_000) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    cacheToken = tokenFor('visit-1');
+    await startRecorder();
+
+    emit(meta);
+    emit(snapshot);
+    const text = 'x'.repeat(30_000);
+    for (let i = 0; i < 4; i++) emit({ type: 3, timestamp: 10 + i, data: { source: 0, text } });
+    hang = true;
+    fire('mousedown');
+    fire('pagehide');
+
+    expect(stored().chunks.map((chunk: any) => chunk.events.map((e: any) => e.type))).toEqual([
+      [4],
+      [2],
+      [5],
+    ]);
   });
 });

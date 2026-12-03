@@ -296,14 +296,21 @@ test('parseReplaySpeed only accepts offered speeds', () => {
 });
 
 test('dedupeReplayChunks drops a chunk the recorder resent after a navigation', () => {
-  const chunk = (chunkIndex: number, startedAt: number) => ({
+  const chunk = (chunkIndex: number, startedAt: number, x = 1) => ({
     chunkIndex,
-    eventCount: 2,
+    eventCount: 1,
     startedAt: new Date(startedAt),
-    endedAt: new Date(startedAt + 10),
+    endedAt: new Date(startedAt),
+    events: [{ type: 3, timestamp: startedAt, data: { x } }],
   });
 
   expect(
-    dedupeReplayChunks([chunk(1, 1000), chunk(1, 1000), chunk(1, 2000), chunk(2, 1000)]),
-  ).toEqual([chunk(1, 1000), chunk(1, 2000), chunk(2, 1000)]);
+    dedupeReplayChunks([
+      chunk(1, 1000),
+      chunk(1, 1000),
+      chunk(1, 1000, 2),
+      chunk(1, 2000),
+      chunk(2, 1000),
+    ]),
+  ).toEqual([chunk(1, 1000), chunk(1, 1000, 2), chunk(1, 2000), chunk(2, 1000)]);
 });

@@ -80,18 +80,27 @@ export function getReplayEventCount(events: any[] | null | undefined) {
 
 /** The recorder resends chunks a navigation may have aborted, so the server can hold a chunk twice. */
 export function dedupeReplayChunks<
-  T extends { chunkIndex: number; eventCount: number; startedAt: Date; endedAt: Date },
+  T extends {
+    chunkIndex: number;
+    eventCount: number;
+    startedAt: Date;
+    endedAt: Date;
+    events: any[];
+  },
 >(chunks: T[]) {
-  const seen = new Set<string>();
+  const seen = new Map<string, T[]>();
 
-  return chunks.filter(({ chunkIndex, eventCount, startedAt, endedAt }) => {
+  return chunks.filter(chunk => {
+    const { chunkIndex, eventCount, startedAt, endedAt } = chunk;
     const key = `${chunkIndex}:${eventCount}:${new Date(startedAt).getTime()}:${new Date(endedAt).getTime()}`;
+    const matches = seen.get(key) ?? [];
+    const events = JSON.stringify(chunk.events);
 
-    if (seen.has(key)) {
+    if (matches.some(match => JSON.stringify(match.events) === events)) {
       return false;
     }
 
-    seen.add(key);
+    seen.set(key, [...matches, chunk]);
 
     return true;
   });

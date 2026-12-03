@@ -85,7 +85,9 @@ import { addCustomEvent, record } from 'rrweb';
   let replayHumanInputSeen = false;
   let replayHeldEvents = [];
   const replayPending = new Map();
-  let replayStoredChunks = false;
+  let replayPendingSize = 0;
+  const replayStoredIds = new Set();
+  let replayStoreCleanup = null;
   let keepaliveBytes = 0;
 
   const getSessionCache = () => window.umami?.getSession?.()?.cache;
@@ -191,8 +193,9 @@ import { addCustomEvent, record } from 'rrweb';
         'x-umami-cache': cache,
       },
       credentials: 'omit',
+      // 5xx and network errors count as unanswered so stored chunks are kept for a retry.
     }).then(
-      () => true,
+      response => response.status < 500,
       () => false,
     );
 
@@ -200,16 +203,24 @@ import { addCustomEvent, record } from 'rrweb';
       if (keepalive) keepaliveBytes -= size;
     });
 
-    return { keepalive, request };
+    return { keepalive, request, size };
   };
 
+  // Drop answered chunks from storage in one write per batch of answers.
   const removeStoredChunk = id => {
-    const store = readReplayStore();
+    if (!replayStoredIds.delete(id) || replayStoreCleanup) return;
 
-    if (store.chunks?.some(chunk => chunk.id === id)) {
-      writeReplayStore({ ...store, chunks: store.chunks.filter(chunk => chunk.id !== id) });
-    }
+    replayStoreCleanup = setTimeout(() => {
+      replayStoreCleanup = null;
+      const store = readReplayStore();
+
+      if (store.chunks?.length) {
+        writeReplayStore({ ...store, chunks: store.chunks.filter(c => replayStoredIds.has(c.id)) });
+      }
+    });
   };
+
+  const getChunkSize = chunk => chunk.size || JSON.stringify(chunk.events).length;
 
   const sendReplayChunk = (events, timestamp, useKeepalive = false, id = getReplayFragmentId()) => {
     replayLastChunkIndex = Math.max(replayLastChunkIndex, timestamp);
@@ -219,11 +230,19 @@ import { addCustomEvent, record } from 'rrweb';
     if (!sent || sent.keepalive) return;
 
     // Keep the chunk until the server answers so persistReplay() can save it if navigation aborts it.
-    replayPending.set(id, { id, timestamp, events });
+    replayPending.set(id, { id, timestamp, events, size: sent.size });
+    replayPendingSize += sent.size;
+
+    // Uploads that never answer must not grow memory without bound; drop the oldest.
+    for (const [oldId, old] of replayPending) {
+      if (replayPendingSize <= REPLAY_STORAGE_MAX_CHARS || oldId === id) break;
+      replayPending.delete(oldId);
+      replayPendingSize -= old.size;
+    }
 
     sent.request.then(answered => {
-      replayPending.delete(id);
-      if (answered && replayStoredChunks) removeStoredChunk(id);
+      if (replayPending.delete(id)) replayPendingSize -= sent.size;
+      if (answered) removeStoredChunk(id);
     });
   };
 
@@ -236,15 +255,22 @@ import { addCustomEvent, record } from 'rrweb';
     const store = readReplayStore();
     const sameVisit = store.visit === visit;
     // Merge with stored chunks: a later exit event (pagehide, then hidden) runs after aborts emptied replayPending.
-    const unanswered = new Map(((sameVisit && store.chunks) || []).map(chunk => [chunk.id, chunk]));
+    const unanswered = new Map(
+      ((sameVisit && store.chunks) || [])
+        .filter(chunk => replayStoredIds.has(chunk.id))
+        .map(chunk => [chunk.id, chunk]),
+    );
     const chunks = [];
     let chars = 0;
 
     for (const [id, chunk] of replayPending) unanswered.set(id, chunk);
 
+    // Skip what does not fit rather than stopping, so the small human-input chunk is kept.
     for (const chunk of unanswered.values()) {
-      chars += JSON.stringify(chunk.events).length;
-      if (chars > REPLAY_STORAGE_MAX_CHARS) break;
+      const size = getChunkSize(chunk);
+
+      if (chars + size > REPLAY_STORAGE_MAX_CHARS) continue;
+      chars += size;
       chunks.push(chunk);
     }
 
@@ -254,9 +280,17 @@ import { addCustomEvent, record } from 'rrweb';
       last: Math.max(replayLastChunkIndex, (sameVisit && store.last) || 0),
     };
 
-    replayStoredChunks = !!chunks.length && writeReplayStore({ ...next, chunks });
+    // If storage is full, halve the stored size by dropping the largest chunks until it fits.
+    const bySize = [...chunks].sort((a, b) => getChunkSize(a) - getChunkSize(b));
 
-    if (!replayStoredChunks) writeReplayStore({ ...next, chunks: [] });
+    while (!writeReplayStore({ ...next, chunks: chunks.filter(chunk => bySize.includes(chunk)) })) {
+      if (!bySize.length) return;
+      const limit = chars / 2;
+      while (bySize.length && chars > limit) chars -= getChunkSize(bySize.pop());
+    }
+
+    replayStoredIds.clear();
+    for (const chunk of bySize) replayStoredIds.add(chunk.id);
   };
 
   // Restore the visit's human-input flag and chunk counter, then resend chunks the last page lost.
@@ -271,7 +305,8 @@ import { addCustomEvent, record } from 'rrweb';
 
     replayHumanInputSeen = store.human === true;
     replayLastChunkIndex = Math.max(replayLastChunkIndex, Number(store.last) || 0);
-    writeReplayStore({ ...store, chunks: [] });
+    // Stored chunks stay stored until the server answers them, so a failed resend is tried again.
+    for (const chunk of store.chunks || []) replayStoredIds.add(chunk.id);
 
     (store.chunks || []).forEach(chunk => {
       sendReplayChunk(chunk.events, chunk.timestamp, false, chunk.id);
