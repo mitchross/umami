@@ -128,6 +128,8 @@ async function clickhouseQuery(websiteId: string, filters: QueryFilters, session
     : '';
 
   return pagedRawQuery(
+    // The pages subquery looks back a day so visits that began before the range keep their
+    // entry page, and only scans visits that have a replay in the range.
     `
     select
       session_replay.visit_id as id,
@@ -153,8 +155,14 @@ async function clickhouseQuery(websiteId: string, filters: QueryFilters, session
         count() as pageCount
       from website_event
       where website_id = {websiteId:UUID}
-        and created_at between {startDate:DateTime64} and {endDate:DateTime64}
         and event_type = 1
+        and created_at >= {startDate:DateTime64} - interval 1 day
+        and visit_id in (
+          select visit_id
+          from session_replay
+          where website_id = {websiteId:UUID}
+            and created_at between {startDate:DateTime64} and {endDate:DateTime64}
+        )
       group by visit_id
     ) pages
     on pages.visit_id = session_replay.visit_id
