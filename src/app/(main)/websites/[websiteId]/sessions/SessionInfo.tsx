@@ -1,6 +1,7 @@
 import { Column, Grid, Icon, Row, Text } from '@umami/react-zen';
 import type { ReactNode } from 'react';
 import { DateDistance } from '@/components/common/DateDistance';
+import { DistinctIdLink } from '@/components/common/DistinctIdLink';
 import { Favicon } from '@/components/common/Favicon';
 import { TypeIcon } from '@/components/common/TypeIcon';
 import { useFormat, useLocale, useMessages, useRegionNames } from '@/components/hooks';
@@ -33,6 +34,7 @@ export function SessionInfo({ data }) {
     <Grid columns="repeat(auto-fit, minmax(200px, 1fr)" gap>
       <Info label={t(labels.distinctId)} icon={<KeyRound />}>
         {distinctId ? <span style={{ overflowWrap: 'anywhere' }}>{distinctId}</span> : '—'}
+        <DistinctIdLink distinctId={data?.distinctIds?.length > 1 ? undefined : distinctId} />
       </Info>
 
       <Info label={t(labels.lastSeen)} icon={<Calendar />}>
