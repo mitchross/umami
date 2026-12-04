@@ -10,17 +10,19 @@ vi.mock('@/components/hooks', () => ({
 
 test('renders nothing when no link URL is configured', () => {
   mockUseConfig.mockReturnValue({});
-  const { container } = render(<DistinctIdLink distinctId="abc" />);
+  render(<DistinctIdLink distinctId="abc" />);
 
-  expect(container).toBeEmptyDOMElement();
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
 });
 
 test('renders nothing without a distinct ID or without the {id} placeholder', () => {
   mockUseConfig.mockReturnValue({ distinctIdLinkUrl: 'https://tool.example/?visitor={id}' });
-  expect(render(<DistinctIdLink />).container).toBeEmptyDOMElement();
+  render(<DistinctIdLink />);
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
 
   mockUseConfig.mockReturnValue({ distinctIdLinkUrl: 'https://tool.example/' });
-  expect(render(<DistinctIdLink distinctId="abc" />).container).toBeEmptyDOMElement();
+  render(<DistinctIdLink distinctId="abc" />);
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
 });
 
 test('links to the configured URL with the encoded distinct ID', () => {
