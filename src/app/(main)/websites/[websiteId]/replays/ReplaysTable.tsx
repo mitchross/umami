@@ -14,6 +14,7 @@ import Link from '@/components/common/Link';
 import { TypeIcon } from '@/components/common/TypeIcon';
 import { useFormat, useMessages, useNavigation } from '@/components/hooks';
 import { clearReplays, setReplays } from '@/store/replays';
+import { ReplayDistinctIds } from './ReplayDistinctIds';
 import { ReplayThumbnail } from './ReplayThumbnail';
 
 function formatDuration(ms: number) {
@@ -89,6 +90,9 @@ export function ReplaysTable({ websiteId, ...props }: DataTableProps & { website
             <Avatar seed={row.sessionId} size={32} />
           </Link>
         )}
+      </DataColumn>
+      <DataColumn id="distinctIds" label={t(labels.distinctId)} width="200px">
+        {(row: any) => <ReplayDistinctIds distinctIds={row.distinctIds} />}
       </DataColumn>
       <DataColumn id="duration" label={t(labels.duration)} width="100px">
         {(row: any) => formatDuration(row.duration || 0)}
