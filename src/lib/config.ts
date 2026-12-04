@@ -2,6 +2,8 @@ import { isRelationalOnly } from '@/lib/db';
 
 export type Config = {
   cloudMode: boolean;
+  distinctIdLinkLabel?: string;
+  distinctIdLinkUrl?: string;
   faviconUrl?: string;
   linksUrl?: string;
   pixelsUrl?: string;
@@ -19,6 +21,8 @@ export type Config = {
 export function getConfig(): Config {
   return {
     cloudMode: !!process.env.CLOUD_MODE,
+    distinctIdLinkLabel: process.env.DISTINCT_ID_LINK_LABEL,
+    distinctIdLinkUrl: process.env.DISTINCT_ID_LINK_URL,
     faviconUrl: process.env.FAVICON_URL,
     linksUrl: process.env.LINKS_URL,
     pixelsUrl: process.env.PIXELS_URL,
