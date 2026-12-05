@@ -8,7 +8,7 @@ export const replayConfigInputSchema = z
     heatmapEnabled: z.boolean().optional(),
     sampleRate: z.number().min(0).max(1).optional(),
     heatmapSampleRate: z.number().min(0).max(1).optional(),
-    maskLevel: z.enum(['strict', 'moderate']).optional(),
+    maskLevel: z.enum(['strict', 'moderate', 'minimal']).optional(),
     maxDuration: z.number().int().positive().optional(),
     blockSelector: z.string().optional(),
   })

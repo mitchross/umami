@@ -27,6 +27,7 @@ describe('getRecorderConfig', () => {
   test('only accepts known mask levels', () => {
     expect(getRecorderConfig({ maskLevel: 'strict' })).toEqual({ maskLevel: 'strict' });
     expect(getRecorderConfig({ maskLevel: 'moderate' })).toEqual({ maskLevel: 'moderate' });
+    expect(getRecorderConfig({ maskLevel: 'minimal' })).toEqual({ maskLevel: 'minimal' });
     expect(getRecorderConfig({ maskLevel: 'loose' })).toEqual({});
   });
 

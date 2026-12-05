@@ -144,7 +144,7 @@ const fieldDescriptions: Record<string, string> = {
   heatmapEnabled: 'Whether heatmap recording is enabled.',
   sampleRate: 'Fraction of sessions to record for replay, from 0 to 1.',
   heatmapSampleRate: 'Fraction of sessions to record for heatmaps, from 0 to 1.',
-  maskLevel: 'Privacy masking level used by the recorder: strict or moderate.',
+  maskLevel: 'Privacy masking level used by the recorder: strict, moderate, or minimal.',
   blockSelector: 'CSS selector for elements excluded from recordings.',
   allDay: 'Whether the annotation applies to the entire day.',
   note: 'Text of the annotation.',

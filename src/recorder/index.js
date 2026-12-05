@@ -498,6 +498,11 @@ import { addCustomEvent, record } from 'rrweb';
           maskAllInputs: true,
           maskTextSelector: '*',
         };
+      case 'minimal':
+        return {
+          maskAllInputs: false,
+          maskInputOptions: { password: true },
+        };
       default:
         return {
           maskAllInputs: true,

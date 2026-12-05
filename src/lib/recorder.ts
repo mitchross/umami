@@ -3,7 +3,7 @@ export interface RecorderConfig {
   heatmapEnabled?: boolean;
   sampleRate?: number;
   heatmapSampleRate?: number;
-  maskLevel?: 'strict' | 'moderate';
+  maskLevel?: 'strict' | 'moderate' | 'minimal';
   maxDuration?: number;
   blockSelector?: string;
 }
@@ -32,7 +32,11 @@ export function getRecorderConfig(value: unknown): RecorderConfig {
     nextConfig.heatmapSampleRate = config.heatmapSampleRate;
   }
 
-  if (config.maskLevel === 'strict' || config.maskLevel === 'moderate') {
+  if (
+    config.maskLevel === 'strict' ||
+    config.maskLevel === 'moderate' ||
+    config.maskLevel === 'minimal'
+  ) {
     nextConfig.maskLevel = config.maskLevel;
   }
 

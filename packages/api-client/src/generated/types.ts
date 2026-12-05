@@ -2458,6 +2458,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/websites/{websiteId}/replays/delete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Delete session replays
+     * @description Permanently deletes the given replays and their saved entries. Events and sessions are kept. Relational storage only.
+     */
+    post: operations['deleteWebsiteReplays'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/websites/{websiteId}/replays/saved': {
     parameters: {
       query?: never;
@@ -3227,10 +3247,10 @@ export interface components {
       /** @description Fraction of sessions to record for heatmaps, from 0 to 1. */
       heatmapSampleRate?: number;
       /**
-       * @description Privacy masking level used by the recorder: strict or moderate.
+       * @description Privacy masking level used by the recorder: strict, moderate, or minimal.
        * @enum {string}
        */
-      maskLevel?: 'strict' | 'moderate';
+      maskLevel?: 'strict' | 'moderate' | 'minimal';
       maxDuration?: number;
       /** @description Whether session replay recording is enabled. */
       replayEnabled?: boolean;
@@ -3247,10 +3267,10 @@ export interface components {
       /** @description Fraction of sessions to record for heatmaps, from 0 to 1. */
       heatmapSampleRate?: number;
       /**
-       * @description Privacy masking level used by the recorder: strict or moderate.
+       * @description Privacy masking level used by the recorder: strict, moderate, or minimal.
        * @enum {string}
        */
-      maskLevel?: 'strict' | 'moderate';
+      maskLevel?: 'strict' | 'moderate' | 'minimal';
       maxDuration?: number;
       /** @description Whether session replay recording is enabled. */
       replayEnabled?: boolean;
@@ -9141,8 +9161,7 @@ export interface operations {
               payload: {
                 events: unknown[];
                 timestamp?: number;
-                /** Format: uuid */
-                website: string;
+                website: string | unknown;
               };
               /** @constant */
               type: 'record';
@@ -9189,8 +9208,7 @@ export interface operations {
                     }
                 )[];
                 timestamp?: number;
-                /** Format: uuid */
-                website: string;
+                website: string | unknown;
               };
               /** @constant */
               type: 'heatmap';
@@ -9408,8 +9426,7 @@ export interface operations {
                 /** @description URL associated with the resource. */
                 url?: string;
                 userAgent?: string;
-                /** Format: uuid */
-                website?: string;
+                website?: string | 'auto';
               };
               /** @enum {string} */
               type: 'event' | 'identify' | 'performance';
@@ -20526,8 +20543,8 @@ export interface operations {
                 heatmapEnabled: boolean;
                 /** @description Fraction of sessions to record for heatmaps, from 0 to 1. */
                 heatmapSampleRate: number;
-                /** @description Privacy masking level used by the recorder: strict or moderate. */
-                maskLevel: 'strict' | 'moderate';
+                /** @description Privacy masking level used by the recorder: strict, moderate, or minimal. */
+                maskLevel: 'minimal' | 'strict' | 'moderate';
                 maxDuration: number;
                 /** @description Whether session replay recording is enabled. */
                 replayEnabled: boolean;
@@ -20632,6 +20649,7 @@ export interface operations {
         };
         content: {
           'application/json': {
+            canDelete: boolean;
             /** @description Number of matching records. */
             count: number;
             /** @description Data returned by the operation. */
@@ -20653,12 +20671,14 @@ export interface operations {
               duration: number;
               /** @description Date and time the recording ended. */
               endedAt: string;
+              entryUrl?: string;
               /** @description Number of recorded replay events. */
               eventCount: number;
               /** @description Unique identifier of the resource. */
               id: string;
               /** @description Operating system used by the visitor. */
               os: string;
+              pageCount?: number;
               /** @description ID of the visitor session. */
               sessionId: string;
               /** @description Date and time the recording started. */
@@ -20750,6 +20770,12 @@ export interface operations {
             /** @description Number of recorded replay events. */
             eventCount: number;
             events: unknown[];
+            pages: {
+              /** @description Date and time the record was created. */
+              createdAt: string;
+              /** @description URL associated with the resource. */
+              url: string;
+            }[];
             /** @description ID of the visitor session. */
             sessionId: string;
             /**
@@ -20758,6 +20784,73 @@ export interface operations {
              */
             startedAt: string;
           };
+        };
+      };
+      /** @description Unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "unauthorized",
+           *         "message": "Unauthorized.",
+           *         "status": 401
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ApiError'];
+        };
+      };
+    };
+  };
+  deleteWebsiteReplays: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID of the website. */
+        websiteId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          replayIds: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description The operation completed successfully. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            deleted: number;
+          };
+        };
+      };
+      /** @description Bad request. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "bad-request",
+           *         "message": "Bad request.",
+           *         "status": 400
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ApiError'];
         };
       };
       /** @description Unauthorized. */
@@ -24199,12 +24292,14 @@ export interface operations {
               duration: number;
               /** @description Date and time the recording ended. */
               endedAt: string;
+              entryUrl?: string;
               /** @description Number of recorded replay events. */
               eventCount: number;
               /** @description Unique identifier of the resource. */
               id: string;
               /** @description Operating system used by the visitor. */
               os: string;
+              pageCount?: number;
               /** @description ID of the visitor session. */
               sessionId: string;
               /** @description Date and time the recording started. */
