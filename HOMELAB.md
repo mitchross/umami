@@ -1,6 +1,6 @@
 # Fork: Umami with replay and provisioning additions
 
-This branch (`homelab`) is upstream Umami plus five changes. Each is meant to go upstream as
+This branch (`homelab`) is upstream Umami plus six changes. Each is meant to go upstream as
 its own pull request against `dev`.
 
 | Change | Where |
@@ -10,6 +10,7 @@ its own pull request against `dev`.
 | Replay list: select replays and delete them permanently (Postgres only; events stay) | `ReplaysDataTable.tsx`, `ReplaysDeleteButton.tsx`, `api/websites/[websiteId]/replays/delete` |
 | Websites by hostname (`data-website-id="auto"`) and `WEBSITES_CONFIG` | `lib/website-config.ts`, `lib/website-provision.ts`, `instrumentation.ts` |
 | Optional link beside a session's Distinct ID (`DISTINCT_ID_LINK_URL` with `{id}`, `DISTINCT_ID_LINK_LABEL`) | `DistinctIdLink.tsx`, one line in `SessionInfo.tsx`, two in `lib/config.ts` |
+| Recorder `minimal` mask level (unmasks non-password inputs while keeping passwords masked) | `src/recorder/index.js`, `lib/recorder.ts`, `WebsiteReplaySettings.tsx` |
 
 ## Websites config
 

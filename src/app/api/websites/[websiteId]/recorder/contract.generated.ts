@@ -66,6 +66,9 @@ const operation1 = defineOperation({
                     maskLevel: {
                       anyOf: [
                         {
+                          const: 'minimal',
+                        },
+                        {
                           const: 'strict',
                         },
                         {
@@ -73,7 +76,7 @@ const operation1 = defineOperation({
                         },
                       ],
                       description:
-                        'Privacy masking level used by the recorder: strict or moderate.',
+                        'Privacy masking level used by the recorder: strict, moderate, or minimal.',
                     },
                     maxDuration: {
                       type: 'number',

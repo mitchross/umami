@@ -10,7 +10,7 @@ const WEBSITE_DOMAIN_NAMESPACE = 'b7c9f4f0-6a1d-5c4e-9a63-3f0d1e2a8b55';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOSTNAME =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
-const MASK_LEVELS = new Set(['strict', 'moderate']);
+const MASK_LEVELS = new Set(['strict', 'moderate', 'minimal']);
 const DEFAULT_AUTO_MAX = 100;
 
 export interface WebsiteReplayInput {
@@ -18,7 +18,7 @@ export interface WebsiteReplayInput {
   heatmap?: boolean;
   sampleRate?: number;
   heatmapSampleRate?: number;
-  maskLevel?: 'strict' | 'moderate';
+  maskLevel?: 'strict' | 'moderate' | 'minimal';
   maxDuration?: number;
   blockSelector?: string;
 }

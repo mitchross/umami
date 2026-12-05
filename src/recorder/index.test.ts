@@ -24,6 +24,7 @@ let listeners: Record<string, ((event: any) => void)[]>;
 let uploads: any[][];
 let requests: { timestamp: number; keepalive: boolean; events: any[] }[];
 let cacheToken: string;
+let maskLevel: string | undefined;
 let hang: boolean;
 let aborts: (() => void)[];
 let failStatus: number | null;
@@ -55,6 +56,7 @@ describe('recorder human input gate', () => {
     uploads = [];
     requests = [];
     cacheToken = 'token';
+    maskLevel = undefined;
     hang = false;
     aborts = [];
     failStatus = null;
@@ -81,7 +83,12 @@ describe('recorder human input gate', () => {
       vi.fn(async (url: string, init?: RequestInit) => {
         if (String(url).endsWith('/recorder')) {
           return new Response(
-            JSON.stringify({ enabled: true, replayEnabled: true, sampleRate: 1 }),
+            JSON.stringify({
+              enabled: true,
+              replayEnabled: true,
+              sampleRate: 1,
+              ...(maskLevel ? { maskLevel } : {}),
+            }),
           );
         }
 
@@ -429,5 +436,29 @@ describe('recorder human input gate', () => {
       [2],
       [5],
     ]);
+  });
+
+  test('passes password-only input masking for minimal maskLevel', async () => {
+    maskLevel = 'minimal';
+    await startRecorder();
+
+    expect(rrweb.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maskAllInputs: false,
+        maskInputOptions: { password: true },
+      }),
+    );
+
+    rrweb.record.mockClear();
+    maskLevel = 'moderate';
+    await startRecorder();
+    expect(rrweb.record).toHaveBeenCalledWith(expect.objectContaining({ maskAllInputs: true }));
+
+    rrweb.record.mockClear();
+    maskLevel = 'strict';
+    await startRecorder();
+    expect(rrweb.record).toHaveBeenCalledWith(
+      expect.objectContaining({ maskAllInputs: true, maskTextSelector: '*' }),
+    );
   });
 });

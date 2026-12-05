@@ -282,6 +282,14 @@ export const operations = {
     queryParams: [],
     hasBody: false,
   },
+  deleteWebsiteReplays: {
+    operationId: 'deleteWebsiteReplays',
+    method: 'post',
+    path: '/api/websites/{websiteId}/replays/delete',
+    pathParams: ['websiteId'],
+    queryParams: [],
+    hasBody: true,
+  },
   deleteWebsiteSegment: {
     operationId: 'deleteWebsiteSegment',
     method: 'delete',
@@ -3933,6 +3941,18 @@ export abstract class GeneratedUmamiClient {
     options?: RequestOptions,
   ): Promise<OperationOutput<'deleteWebsiteGoal'>> {
     return this.execute('deleteWebsiteGoal', input, options);
+  }
+
+  /**
+   * Delete session replays
+   * Permanently deletes the given replays and their saved entries. Events and sessions are kept. Relational storage only.
+   * `POST /api/websites/{websiteId}/replays/delete`
+   */
+  deleteWebsiteReplays(
+    input: OperationInput<'deleteWebsiteReplays'>,
+    options?: RequestOptions,
+  ): Promise<OperationOutput<'deleteWebsiteReplays'>> {
+    return this.execute('deleteWebsiteReplays', input, options);
   }
 
   /**

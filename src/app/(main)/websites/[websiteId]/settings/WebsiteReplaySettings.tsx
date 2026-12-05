@@ -189,6 +189,7 @@ export function WebsiteReplaySettings({ websiteId }: { websiteId: string }) {
               >
                 <ListItem id="strict">strict</ListItem>
                 <ListItem id="moderate">moderate</ListItem>
+                <ListItem id="minimal">minimal</ListItem>
               </Select>
               <Select
                 label={t(labels.maxDuration)}
