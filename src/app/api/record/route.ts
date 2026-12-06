@@ -230,7 +230,7 @@ export async function POST(request: Request) {
         return withCorsHeaders(json({ ok: false, reason: 'replay_limit' }));
       }
 
-      await saveRecording({
+      const saved = await saveRecording({
         websiteId,
         sessionId,
         visitId,
@@ -241,7 +241,12 @@ export async function POST(request: Request) {
         rawSize,
         startedAt,
         endedAt,
+        limits,
       });
+
+      if (!saved) {
+        return withCorsHeaders(json({ ok: false, reason: 'replay_limit' }));
+      }
 
       return withCorsHeaders(json({ ok: true }));
     }

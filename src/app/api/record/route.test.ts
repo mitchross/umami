@@ -41,6 +41,7 @@ const parseRequestMock = vi.mocked(parseRequest);
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getReplayUsage).mockResolvedValue({ chunks: 0, bytes: 0 });
+  vi.mocked(saveRecording).mockResolvedValue(true);
 });
 
 describe('record route CORS', () => {
@@ -270,8 +271,20 @@ describe('record route visit limits', () => {
     expect(response.status).toBe(200);
     expect(getReplayUsage).toHaveBeenCalledWith(websiteId, visitId);
     expect(saveRecording).toHaveBeenCalledWith(
-      expect.objectContaining({ rawSize: JSON.stringify(events).length }),
+      expect.objectContaining({
+        rawSize: JSON.stringify(events).length,
+        limits: { maxChunks: 1000, maxBytes: 50_000_000 },
+      }),
     );
+  });
+
+  test('reports a chunk removed by the recount after a concurrent upload', async () => {
+    vi.mocked(saveRecording).mockResolvedValue(false);
+
+    const response = await post();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: false, reason: 'replay_limit' });
   });
 
   // The recorder treats answers below 500 as delivered, so a 200 does not cause a retry.

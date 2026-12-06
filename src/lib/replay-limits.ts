@@ -4,8 +4,11 @@ export const DEFAULT_REPLAY_MAX_VISIT_CHUNKS = 1000;
 export const DEFAULT_REPLAY_MAX_VISIT_MB = 50;
 export const DEFAULT_REPLAY_RETENTION_DAYS = 30;
 
-/** The first-frame thumbnail needs only the first few chunks of a visit. */
-export const REPLAY_THUMBNAIL_MAX_CHUNKS = 20;
+/**
+ * The first-frame thumbnail needs only the first few chunks of a visit. The recorder splits large
+ * snapshots into chunks of up to 500 KB, so 10 covers a 5 MB first page.
+ */
+export const REPLAY_THUMBNAIL_MAX_CHUNKS = 10;
 
 function readLimit(name: string, fallback: number): number {
   const value = process.env[name]?.trim();
