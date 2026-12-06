@@ -13,6 +13,8 @@ export interface SaveRecordingArgs {
   events: any[];
   eventCount: number;
   hasInteraction?: boolean;
+  /** Uncompressed JSON size of `events` in bytes. */
+  rawSize?: number;
   startedAt: Date;
   endedAt: Date;
 }
@@ -32,10 +34,12 @@ async function relationalQuery({
   events,
   eventCount,
   hasInteraction,
+  rawSize,
   startedAt,
   endedAt,
 }: SaveRecordingArgs) {
-  const compressed = gzipSync(Buffer.from(JSON.stringify(events), 'utf-8'));
+  const raw = Buffer.from(JSON.stringify(events), 'utf-8');
+  const compressed = gzipSync(raw);
 
   return prisma.client.sessionReplay.create({
     data: {
@@ -47,6 +51,7 @@ async function relationalQuery({
       events: compressed as any,
       eventCount,
       hasInteraction,
+      rawSize: rawSize ?? raw.length,
       startedAt,
       endedAt,
     },

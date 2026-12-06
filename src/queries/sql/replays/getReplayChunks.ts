@@ -18,6 +18,8 @@ export interface ReplayChunk {
 interface GetReplayChunksOptions {
   endAt?: Date;
   endChunkIndex?: number;
+  /** Return at most this many chunks, earliest first. */
+  limit?: number;
 }
 
 export async function getReplayChunks(
@@ -34,9 +36,10 @@ export async function getReplayChunks(
 async function relationalQuery(
   websiteId: string,
   visitId: string,
-  { endAt, endChunkIndex }: GetReplayChunksOptions,
+  { endAt, endChunkIndex, limit }: GetReplayChunksOptions,
 ): Promise<ReplayChunk[]> {
   const { rawQuery } = prisma;
+  const limitClause = limit !== undefined ? 'limit {{limit}}' : '';
   const endAtFilter = endAt
     ? `
       and started_at <= {{endAt}}
@@ -73,8 +76,9 @@ async function relationalQuery(
       ${endAtFilter}
       ${endChunkFilter}
     order by chunk_index asc
+    ${limitClause}
     `,
-    { websiteId, visitId, endAt, endChunkIndex },
+    { websiteId, visitId, endAt, endChunkIndex, limit },
     FUNCTION_NAME,
   );
 
@@ -87,9 +91,10 @@ async function relationalQuery(
 async function clickhouseQuery(
   websiteId: string,
   visitId: string,
-  { endAt, endChunkIndex }: GetReplayChunksOptions,
+  { endAt, endChunkIndex, limit }: GetReplayChunksOptions,
 ): Promise<ReplayChunk[]> {
   const { rawQuery } = clickhouse;
+  const limitClause = limit !== undefined ? 'limit {limit:UInt32}' : '';
   const endAtFilter = endAt
     ? `
       and started_at <= {endAt:DateTime64}
@@ -128,8 +133,9 @@ async function clickhouseQuery(
       ${endAtFilter}
       ${endChunkFilter}
     order by chunk_index asc
+    ${limitClause}
     `,
-    { websiteId, visitId, endAt, endChunkIndex },
+    { websiteId, visitId, endAt, endChunkIndex, limit },
     FUNCTION_NAME,
   );
 

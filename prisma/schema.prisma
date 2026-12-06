@@ -425,6 +425,8 @@ model SessionReplay {
   createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   // null for chunks saved before this column existed
   hasInteraction Boolean?  @map("has_interaction")
+  // uncompressed size of events in bytes; null for chunks saved before this column existed
+  rawSize        Int?      @map("raw_size") @db.Integer
 
   website Website @relation(fields: [websiteId], references: [id])
 

@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getClientInfo, hasBlockedIp } from '@/lib/detect';
 import { parseToken } from '@/lib/jwt';
 import { parseRequest } from '@/lib/request';
 import { getWebsite } from '@/queries/prisma';
-import { saveRecording } from '@/queries/sql';
+import { getReplayUsage, saveRecording } from '@/queries/sql';
 import { OPTIONS, POST } from './route';
 
 vi.hoisted(() => {
@@ -28,6 +28,7 @@ vi.mock('@/queries/prisma', () => ({
 }));
 
 vi.mock('@/queries/sql', () => ({
+  getReplayUsage: vi.fn(),
   saveRecording: vi.fn(),
 }));
 
@@ -39,6 +40,7 @@ const parseRequestMock = vi.mocked(parseRequest);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getReplayUsage).mockResolvedValue({ chunks: 0, bytes: 0 });
 });
 
 describe('record route CORS', () => {
@@ -220,5 +222,87 @@ describe('record route cache token binding', () => {
 
     expect(response.status).toBe(200);
     expect(saveRecording).toHaveBeenCalledWith(expect.objectContaining({ hasInteraction: true }));
+  });
+});
+
+describe('record route visit limits', () => {
+  const websiteId = '11111111-1111-4111-8111-111111111111';
+  const sessionId = '33333333-3333-4333-8333-333333333333';
+  const visitId = '44444444-4444-4444-8444-444444444444';
+  const events = [{ type: 3, timestamp: 1_700_000_000_000 }];
+
+  function post() {
+    parseRequestMock.mockResolvedValue({
+      body: { type: 'record', payload: { website: websiteId, events } },
+      error: undefined,
+    } as any);
+
+    return POST(
+      new Request('http://localhost/api/record', {
+        method: 'POST',
+        headers: { 'x-umami-cache': 'token' },
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    vi.mocked(parseToken).mockResolvedValue({ type: 'cache', websiteId, sessionId, visitId });
+    vi.mocked(getWebsite).mockResolvedValue({
+      id: websiteId,
+      recorderEnabled: true,
+      replayConfig: { replayEnabled: true },
+    } as any);
+    vi.mocked(getClientInfo).mockResolvedValue({
+      ip: '127.0.0.1',
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    } as any);
+    vi.mocked(hasBlockedIp).mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test('stores a chunk under the limits with its uncompressed size', async () => {
+    const response = await post();
+
+    expect(response.status).toBe(200);
+    expect(getReplayUsage).toHaveBeenCalledWith(websiteId, visitId);
+    expect(saveRecording).toHaveBeenCalledWith(
+      expect.objectContaining({ rawSize: JSON.stringify(events).length }),
+    );
+  });
+
+  // The recorder treats answers below 500 as delivered, so a 200 does not cause a retry.
+  test('drops a chunk past the chunk limit with a 200', async () => {
+    vi.mocked(getReplayUsage).mockResolvedValue({ chunks: 1000, bytes: 0 });
+
+    const response = await post();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: false, reason: 'replay_limit' });
+    expect(saveRecording).not.toHaveBeenCalled();
+  });
+
+  test('drops a chunk past the byte limit', async () => {
+    vi.stubEnv('REPLAY_MAX_VISIT_MB', '1');
+    vi.mocked(getReplayUsage).mockResolvedValue({ chunks: 1, bytes: 999_990 });
+
+    const response = await post();
+
+    expect(await response.json()).toEqual({ ok: false, reason: 'replay_limit' });
+    expect(saveRecording).not.toHaveBeenCalled();
+  });
+
+  test('skips the usage query when both limits are off', async () => {
+    vi.stubEnv('REPLAY_MAX_VISIT_CHUNKS', '0');
+    vi.stubEnv('REPLAY_MAX_VISIT_MB', '0');
+
+    const response = await post();
+
+    expect(response.status).toBe(200);
+    expect(getReplayUsage).not.toHaveBeenCalled();
+    expect(saveRecording).toHaveBeenCalled();
   });
 });

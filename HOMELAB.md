@@ -1,6 +1,6 @@
 # Fork: Umami with replay and provisioning additions
 
-This branch (`homelab`) is upstream Umami plus seven changes. Each is meant to go upstream as
+This branch (`homelab`) is upstream Umami plus eight changes. Each is meant to go upstream as
 its own pull request against `dev`.
 
 | Change | Where |
@@ -12,6 +12,7 @@ its own pull request against `dev`.
 | Optional link beside a session's Distinct ID (`DISTINCT_ID_LINK_URL` with `{id}`, `DISTINCT_ID_LINK_LABEL`) | `DistinctIdLink.tsx`, one line in `SessionInfo.tsx`, two in `lib/config.ts` |
 | Recorder `minimal` mask level (unmasks non-password inputs while keeping passwords masked) | `src/recorder/index.js`, `lib/recorder.ts`, `WebsiteReplaySettings.tsx` |
 | Lists: page-size picker (20, 50, 100, All; All asks for 10,000 rows) | `Pager.tsx`, `DataGrid.tsx`, `usePagedQuery.ts`, `lib/paging.ts` |
+| Replay limits: per-visit storage cap, retention, thumbnail chunk cap | `lib/replay-limits.ts`, `lib/replay-retention.ts`, `api/record/route.ts` |
 
 ## Websites config
 
@@ -32,6 +33,22 @@ websites:
 
 Trackers then use `data-website-id="auto"`. Hosts outside `auto.domains` must be listed or
 already exist. Nothing is ever deleted.
+
+## Replay limits
+
+| Variable | Default | Effect |
+|---|---|---|
+| `REPLAY_MAX_VISIT_CHUNKS` | `1000` | `/api/record` drops further chunks for a visit once it has this many. |
+| `REPLAY_MAX_VISIT_MB` | `50` | Same, for the visit's total uncompressed size in MB (1 MB = 1,000,000 bytes). |
+| `REPLAY_RETENTION_DAYS` | `30` | Each server deletes replay chunks stored more than this many days ago, hourly. Saved replays are kept. Postgres only. |
+
+`0` turns a limit off. Dropped chunks get `200 {"ok":false,"reason":"replay_limit"}`, which the
+recorder treats as delivered, so it does not retry them. List thumbnails read at most 20 chunks.
+
+The first retention run, five minutes after start, deletes every unsaved replay older than the
+limit. Set `REPLAY_RETENTION_DAYS=0` before upgrading to keep them.
+
+There is no rate limit on `/api/record`; put one at the proxy if needed.
 
 ## Releases
 
