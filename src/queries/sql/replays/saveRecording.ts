@@ -3,7 +3,7 @@ import clickhouse from '@/lib/clickhouse';
 import { uuid } from '@/lib/crypto';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import kafka from '@/lib/kafka';
-import prisma from '@/lib/prisma';
+import prisma, { getSchema } from '@/lib/prisma';
 import { isOverReplayVisitLimit, type ReplayVisitLimits } from '@/lib/replay-limits';
 
 export interface SaveRecordingArgs {
@@ -77,15 +77,25 @@ async function relationalQuery({
       await tx.sessionReplay.create({ data });
       await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${visitId}, 0))`;
 
-      const usage = await tx.sessionReplay.aggregate({
-        where: { websiteId, visitId },
-        _count: { _all: true },
-        _sum: { rawSize: true },
-      });
-      // Chunks saved before raw_size existed count toward the chunk limit only.
+      const schema = getSchema();
+
+      if (schema) {
+        await tx.$executeRawUnsafe(`set local search_path to "${schema}"`);
+      }
+
+      // Same accounting as getReplayUsage: chunks saved before raw_size existed count their
+      // compressed size.
+      const [usage] = await tx.$queryRaw`
+        select
+          count(*)::int as "chunks",
+          coalesce(sum(coalesce(raw_size, octet_length(events))), 0)::float8 as "bytes"
+        from session_replay
+        where website_id = ${websiteId}::uuid
+          and visit_id = ${visitId}::uuid
+      `;
       const others = {
-        chunks: usage._count._all - 1,
-        bytes: Number(usage._sum.rawSize ?? 0) - size,
+        chunks: Number(usage?.chunks ?? 0) - 1,
+        bytes: Number(usage?.bytes ?? 0) - size,
       };
 
       if (isOverReplayVisitLimit(others, size, limits)) {

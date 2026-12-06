@@ -1,23 +1,24 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { saveRecording } from './saveRecording';
 
-const { createMock, executeRawMock, aggregateMock, transactionMock, committed } = vi.hoisted(
-  () => ({
-    createMock: vi.fn(),
-    executeRawMock: vi.fn(),
-    aggregateMock: vi.fn(),
-    transactionMock: vi.fn(),
-    committed: { current: false },
-  }),
-);
+const { createMock, executeRawMock, queryRawMock, transactionMock, committed } = vi.hoisted(() => ({
+  createMock: vi.fn(),
+  executeRawMock: vi.fn(),
+  queryRawMock: vi.fn(),
+  transactionMock: vi.fn(),
+  committed: { current: false },
+}));
 
 const tx = {
-  sessionReplay: { create: createMock, aggregate: aggregateMock },
+  sessionReplay: { create: createMock },
   $executeRaw: executeRawMock,
+  $executeRawUnsafe: vi.fn(),
+  $queryRaw: queryRawMock,
 };
 
 vi.mock('@/lib/prisma', () => ({
   default: { client: { sessionReplay: { create: createMock } }, transaction: transactionMock },
+  getSchema: () => undefined,
 }));
 vi.mock('@/lib/clickhouse', () => ({ default: {} }));
 vi.mock('@/lib/kafka', () => ({ default: {} }));
@@ -41,8 +42,8 @@ const args = {
 };
 const limits = { maxChunks: 2, maxBytes: 1000 };
 
-function usage(chunks: number, bytes: number | null) {
-  aggregateMock.mockResolvedValue({ _count: { _all: chunks }, _sum: { rawSize: bytes } });
+function usage(chunks: number, bytes: number) {
+  queryRawMock.mockResolvedValue([{ chunks, bytes }]);
 }
 
 describe('saveRecording', () => {
@@ -73,10 +74,14 @@ describe('saveRecording', () => {
       executeRawMock.mock.invocationCallOrder[0],
     );
     expect(executeRawMock.mock.invocationCallOrder[0]).toBeLessThan(
-      aggregateMock.mock.invocationCallOrder[0],
+      queryRawMock.mock.invocationCallOrder[0],
     );
     expect(executeRawMock.mock.calls[0][0].join('?')).toContain('pg_advisory_xact_lock');
     expect(executeRawMock.mock.calls[0][1]).toBe('v');
+    // Legacy chunks without raw_size count their compressed size, as in the pre-check.
+    expect(queryRawMock.mock.calls[0][0].join('?')).toContain(
+      'coalesce(raw_size, octet_length(events))',
+    );
   });
 
   test('rolls back when a concurrent upload took the visit past the chunk limit', async () => {
@@ -94,7 +99,7 @@ describe('saveRecording', () => {
   });
 
   test('rethrows database errors so the chunk is not reported as dropped', async () => {
-    aggregateMock.mockRejectedValue(new Error('connection lost'));
+    queryRawMock.mockRejectedValue(new Error('connection lost'));
 
     await expect(saveRecording({ ...args, limits })).rejects.toThrow('connection lost');
     expect(committed.current).toBe(false);
