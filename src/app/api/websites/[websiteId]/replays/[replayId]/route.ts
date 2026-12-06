@@ -1,4 +1,5 @@
 import { dedupeReplayChunks, restoreReplayEventFragments } from '@/lib/replay';
+import { REPLAY_THUMBNAIL_MAX_CHUNKS } from '@/lib/replay-limits';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { canViewAuthenticatedWebsite } from '@/permissions';
@@ -92,7 +93,15 @@ export async function GET(
   }
 
   const [storedChunks, pages] = await Promise.all([
-    getReplayChunks(websiteId, replayId, { endAt, endChunkIndex }),
+    getReplayChunks(websiteId, replayId, {
+      endAt,
+      endChunkIndex,
+      // `until` without a chunk index is the list thumbnail's first-frame request.
+      limit:
+        until !== undefined && endChunkIndex === undefined
+          ? REPLAY_THUMBNAIL_MAX_CHUNKS
+          : undefined,
+    }),
     getReplayPages(websiteId, replayId),
   ]);
   const chunks = dedupeReplayChunks(storedChunks);

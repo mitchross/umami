@@ -7,6 +7,13 @@ export async function register() {
     getAppSecret();
   }
 
+  // Delete replay chunks older than REPLAY_RETENTION_DAYS, hourly.
+  if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD && process.env.NEXT_RUNTIME === 'nodejs') {
+    const { startReplayRetention } = await import('./lib/replay-retention');
+
+    startReplayRetention();
+  }
+
   // Create the websites listed in WEBSITES_CONFIG once, when the server starts.
   if (
     process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD &&

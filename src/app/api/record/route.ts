@@ -9,12 +9,13 @@ import { parseToken } from '@/lib/jwt';
 import { fetchAccount, fetchTeam, isWebsiteCollectionBlocked } from '@/lib/load';
 import { getRecorderConfig } from '@/lib/recorder';
 import { getReplayEventCount, hasReplayInteraction } from '@/lib/replay';
+import { getReplayVisitLimits, isOverReplayVisitLimit } from '@/lib/replay-limits';
 import { parseRequest } from '@/lib/request';
 import { badRequest, forbidden, json, payloadTooLarge, serverError } from '@/lib/response';
 import { unixTimestampParam } from '@/lib/schema';
 import { AUTO_WEBSITE_ID } from '@/lib/website-config';
 import { getWebsite } from '@/queries/prisma';
-import { saveRecording } from '@/queries/sql';
+import { getReplayUsage, saveRecording } from '@/queries/sql';
 import { saveHeatmapEvents } from '@/queries/sql/heatmap/saveHeatmapEvents';
 
 interface Cache {
@@ -217,8 +218,19 @@ export async function POST(request: Request) {
       const startedAt = new Date(minTimestamp);
       const endedAt = new Date(maxTimestamp);
       const chunkIndex = timestamp || Math.floor(Date.now() / 1000);
+      const rawSize = Buffer.byteLength(JSON.stringify(events), 'utf-8');
+      const limits = getReplayVisitLimits();
 
-      await saveRecording({
+      // Drop chunks past the visit's limit. The recorder treats any answer below 500 as delivered,
+      // so a 200 here stops it from storing the chunk for a retry.
+      if (
+        (limits.maxChunks > 0 || limits.maxBytes > 0) &&
+        isOverReplayVisitLimit(await getReplayUsage(websiteId, visitId), rawSize, limits)
+      ) {
+        return withCorsHeaders(json({ ok: false, reason: 'replay_limit' }));
+      }
+
+      const saved = await saveRecording({
         websiteId,
         sessionId,
         visitId,
@@ -226,9 +238,15 @@ export async function POST(request: Request) {
         events,
         eventCount: getReplayEventCount(events),
         hasInteraction: hasReplayInteraction(events),
+        rawSize,
         startedAt,
         endedAt,
+        limits,
       });
+
+      if (!saved) {
+        return withCorsHeaders(json({ ok: false, reason: 'replay_limit' }));
+      }
 
       return withCorsHeaders(json({ ok: true }));
     }
