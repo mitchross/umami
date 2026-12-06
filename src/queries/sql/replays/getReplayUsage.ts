@@ -10,24 +10,15 @@ export interface ReplayUsage {
   bytes: number;
 }
 
-export async function getReplayUsage(
-  websiteId: string,
-  visitId: string,
-  { primary = false }: { primary?: boolean } = {},
-): Promise<ReplayUsage> {
+export async function getReplayUsage(websiteId: string, visitId: string): Promise<ReplayUsage> {
   return runQuery({
-    [PRISMA]: () => relationalQuery(websiteId, visitId, primary),
+    [PRISMA]: () => relationalQuery(websiteId, visitId),
     [CLICKHOUSE]: () => clickhouseQuery(websiteId, visitId),
   });
 }
 
-async function relationalQuery(
-  websiteId: string,
-  visitId: string,
-  primary: boolean,
-): Promise<ReplayUsage> {
-  // The primary sees rows this server just wrote; a replica may lag.
-  const rawQuery = primary ? prisma.writeRawQuery : prisma.rawQuery;
+async function relationalQuery(websiteId: string, visitId: string): Promise<ReplayUsage> {
+  const { rawQuery } = prisma;
 
   // Chunks saved before raw_size existed count their compressed size.
   const [row] = await rawQuery(

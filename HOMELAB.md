@@ -43,9 +43,9 @@ already exist. Nothing is ever deleted.
 | `REPLAY_RETENTION_DAYS` | `30` | Each server deletes replay chunks stored more than this many days ago, hourly. Saved replays are kept. Postgres only. |
 
 `0` turns a limit off. Dropped chunks get `200 {"ok":false,"reason":"replay_limit"}`, which the
-recorder treats as delivered, so it does not retry them. On Postgres each server recounts after the
-insert and removes a chunk that took the visit over, so concurrent uploads cannot leave a visit over the limits;
-on ClickHouse the check is best-effort. List thumbnails read at most 10 chunks.
+recorder treats as delivered, so it does not retry them. On Postgres the insert recounts the visit under a
+per-visit lock and rolls back if it is over, so concurrent uploads cannot exceed the limits; on
+ClickHouse the check is best-effort. List thumbnails read at most 10 chunks.
 
 The first retention run, five minutes after start, deletes every unsaved replay older than the
 limit. Set `REPLAY_RETENTION_DAYS=0` before upgrading to keep them.

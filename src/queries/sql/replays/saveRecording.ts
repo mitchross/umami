@@ -5,7 +5,6 @@ import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import kafka from '@/lib/kafka';
 import prisma from '@/lib/prisma';
 import { isOverReplayVisitLimit, type ReplayVisitLimits } from '@/lib/replay-limits';
-import { getReplayUsage } from './getReplayUsage';
 
 export interface SaveRecordingArgs {
   websiteId: string;
@@ -19,9 +18,11 @@ export interface SaveRecordingArgs {
   rawSize?: number;
   startedAt: Date;
   endedAt: Date;
-  /** Per-visit limits to enforce after the insert. */
+  /** Per-visit limits, checked again inside the insert's transaction. */
   limits?: ReplayVisitLimits;
 }
+
+class ReplayLimitError extends Error {}
 
 /** Returns false when the chunk was not kept because the visit is over its limits. */
 export async function saveRecording(args: SaveRecordingArgs): Promise<boolean> {
@@ -45,40 +46,58 @@ async function relationalQuery({
   limits,
 }: SaveRecordingArgs) {
   const raw = Buffer.from(JSON.stringify(events), 'utf-8');
-  const compressed = gzipSync(raw);
-  const id = uuid();
   const size = rawSize ?? raw.length;
-
-  await prisma.client.sessionReplay.create({
-    data: {
-      id,
-      websiteId,
-      sessionId,
-      visitId,
-      chunkIndex,
-      events: compressed as any,
-      eventCount,
-      hasInteraction,
-      rawSize: size,
-      startedAt,
-      endedAt,
-    },
-  });
+  const data = {
+    id: uuid(),
+    websiteId,
+    sessionId,
+    visitId,
+    chunkIndex,
+    events: gzipSync(raw) as any,
+    eventCount,
+    hasInteraction,
+    rawSize: size,
+    startedAt,
+    endedAt,
+  };
 
   if (!limits || (limits.maxChunks <= 0 && limits.maxBytes <= 0)) {
+    await prisma.client.sessionReplay.create({ data });
+
     return true;
   }
 
-  // Concurrent uploads can all pass the caller's check, so recount after the insert and remove
-  // this chunk if the visit is now over. Each chunk is counted after it is committed, so the last
-  // count sees every chunk that stays, and the chunks that stay are within the limits.
-  const usage = await getReplayUsage(websiteId, visitId, { primary: true });
-  const others = { chunks: usage.chunks - 1, bytes: usage.bytes - size };
+  // Concurrent uploads can all pass the caller's check, so recount inside the insert's transaction.
+  // The per-visit lock makes each recount see every chunk committed before it; over the limit, the
+  // transaction rolls back and the chunk is not kept.
+  const transaction = prisma.transaction as <T>(input: (tx: any) => Promise<T>) => Promise<T>;
 
-  if (isOverReplayVisitLimit(others, size, limits)) {
-    await prisma.client.sessionReplay.deleteMany({ where: { id } });
+  try {
+    await transaction(async tx => {
+      await tx.sessionReplay.create({ data });
+      await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${visitId}, 0))`;
 
-    return false;
+      const usage = await tx.sessionReplay.aggregate({
+        where: { websiteId, visitId },
+        _count: { _all: true },
+        _sum: { rawSize: true },
+      });
+      // Chunks saved before raw_size existed count toward the chunk limit only.
+      const others = {
+        chunks: usage._count._all - 1,
+        bytes: Number(usage._sum.rawSize ?? 0) - size,
+      };
+
+      if (isOverReplayVisitLimit(others, size, limits)) {
+        throw new ReplayLimitError();
+      }
+    });
+  } catch (e) {
+    if (e instanceof ReplayLimitError) {
+      return false;
+    }
+
+    throw e;
   }
 
   return true;
