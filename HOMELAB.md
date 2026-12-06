@@ -1,6 +1,6 @@
 # Fork: Umami with replay and provisioning additions
 
-This branch (`homelab`) is upstream Umami plus six changes. Each is meant to go upstream as
+This branch (`homelab`) is upstream Umami plus seven changes. Each is meant to go upstream as
 its own pull request against `dev`.
 
 | Change | Where |
@@ -11,6 +11,7 @@ its own pull request against `dev`.
 | Websites by hostname (`data-website-id="auto"`) and `WEBSITES_CONFIG` | `lib/website-config.ts`, `lib/website-provision.ts`, `instrumentation.ts` |
 | Optional link beside a session's Distinct ID (`DISTINCT_ID_LINK_URL` with `{id}`, `DISTINCT_ID_LINK_LABEL`) | `DistinctIdLink.tsx`, one line in `SessionInfo.tsx`, two in `lib/config.ts` |
 | Recorder `minimal` mask level (unmasks non-password inputs while keeping passwords masked) | `src/recorder/index.js`, `lib/recorder.ts`, `WebsiteReplaySettings.tsx` |
+| Lists: page-size picker (20, 50, 100, All; All asks for 10,000 rows) | `Pager.tsx`, `DataGrid.tsx`, `usePagedQuery.ts`, `lib/paging.ts` |
 
 ## Websites config
 

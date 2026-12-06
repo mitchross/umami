@@ -84,3 +84,43 @@ test('copies a URL matching a push that never landed', () => {
 
   expect(search).toHaveValue('shop');
 });
+
+const pagedQuery = (pageSize: number): any => ({
+  data: { data: [{ id: 1 }], count: 425, page: 1, pageSize },
+  isLoading: false,
+  isFetching: false,
+});
+
+function renderPaged(pageSize: number, route: string, props = {}) {
+  vi.useRealTimers();
+  return render(
+    <DataGrid query={pagedQuery(pageSize)} {...props}>
+      {null}
+    </DataGrid>,
+    { route },
+  );
+}
+
+test('picking a page size pushes it to the URL and returns to page 1', async () => {
+  const { user } = renderPaged(20, '/replays?page=3');
+
+  expect(screen.getByText('Page 1 of 22')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('combobox', { name: 'Page size' }));
+  await user.click(await screen.findByRole('option', { name: 'All' }));
+
+  expect(lastPush()).toBe('/replays?page=1&pageSize=all');
+});
+
+test('shows one page when the response used the All page size', () => {
+  renderPaged(10000, '/replays?pageSize=all');
+
+  expect(screen.getByText('Page 1 of 1')).not.toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Page size' })).toHaveTextContent('All');
+});
+
+test('hides the page size picker when the grid opts out', () => {
+  renderPaged(20, '/replays', { allowPageSize: false });
+
+  expect(screen.queryByRole('combobox', { name: 'Page size' })).toBeNull();
+});

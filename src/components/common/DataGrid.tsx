@@ -24,6 +24,8 @@ import { Empty } from '@/components/common/Empty';
 import { LoadingPanel } from '@/components/common/LoadingPanel';
 import { Pager } from '@/components/common/Pager';
 import { useMessages, useMobile, useNavigation } from '@/components/hooks';
+import { DEFAULT_PAGE_SIZE } from '@/lib/constants';
+import { getPageSizeValue, type PageSizeOption, parsePageSizeOption } from '@/lib/paging';
 import { getItem, setItem } from '@/lib/storage';
 import type { PageResult } from '@/lib/types';
 
@@ -38,6 +40,7 @@ export interface DataGridProps {
   searchWidth?: number;
   allowSearch?: boolean;
   allowPaging?: boolean;
+  allowPageSize?: boolean;
   autoFocus?: boolean;
   renderActions?: () => ReactNode;
   renderEmpty?: () => ReactNode;
@@ -50,6 +53,7 @@ export function DataGrid({
   searchWidth,
   allowSearch,
   allowPaging = true,
+  allowPageSize = true,
   autoFocus,
   renderActions,
   renderEmpty = () => <Empty />,
@@ -84,6 +88,13 @@ export function DataGrid({
   const handlePageChange = useCallback(
     (page: number) => {
       router.push(updateParams({ search, page }));
+    },
+    [router, updateParams, search],
+  );
+
+  const handlePageSizeChange = useCallback(
+    (pageSize: PageSizeOption) => {
+      router.push(updateParams({ search: search || undefined, pageSize, page: 1 }));
     },
     [router, updateParams, search],
   );
@@ -186,10 +197,15 @@ export function DataGrid({
         <Row marginTop="4">
           <Pager
             page={data.page}
-            pageSize={data.pageSize}
+            pageSize={
+              data.pageSize ||
+              getPageSizeValue(parsePageSizeOption(queryParams?.pageSize)) ||
+              DEFAULT_PAGE_SIZE
+            }
             count={data.count}
             isCapped={data.isCapped}
             onPageChange={handlePageChange}
+            onPageSizeChange={allowPageSize ? handlePageSizeChange : undefined}
           />
         </Row>
       )}
