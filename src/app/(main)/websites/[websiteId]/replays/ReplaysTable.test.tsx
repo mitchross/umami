@@ -4,24 +4,32 @@ import { ReplaysTable } from './ReplaysTable';
 
 const push = vi.fn();
 
-vi.mock('@/components/hooks', () => ({
-  useConfig: () => ({
-    distinctIdLinkLabel: 'Pit',
-    distinctIdLinkUrl: 'https://pit.example/?v={id}',
-  }),
-  useFormat: () => ({ formatValue: (value: string) => value }),
-  useMessages: () => ({
-    t: (value: string) => value,
-    labels: new Proxy(
-      {},
-      { get: (_, key) => (key === 'distinctId' ? 'Distinct ID' : String(key)) },
-    ),
-  }),
-  useNavigation: () => ({
-    router: { push },
-    updateParams: (params: Record<string, string>) => `?${new URLSearchParams(params)}`,
-  }),
-}));
+vi.mock('@/components/hooks', async () => {
+  const { formatInTimeZone } = await import('date-fns-tz');
+
+  return {
+    useConfig: () => ({
+      distinctIdLinkLabel: 'Pit',
+      distinctIdLinkUrl: 'https://pit.example/?v={id}',
+    }),
+    useFormat: () => ({ formatValue: (value: string) => value }),
+    useMessages: () => ({
+      t: (value: string) => value,
+      labels: new Proxy(
+        {},
+        { get: (_, key) => (key === 'distinctId' ? 'Distinct ID' : String(key)) },
+      ),
+    }),
+    useNavigation: () => ({
+      router: { push },
+      updateParams: (params: Record<string, string>) => `?${new URLSearchParams(params)}`,
+    }),
+    useTimezone: () => ({
+      formatTimezoneDate: (date: string, pattern: string) =>
+        formatInTimeZone(date, 'America/New_York', pattern),
+    }),
+  };
+});
 
 vi.mock('./ReplayThumbnail', () => ({ ReplayThumbnail: () => null }));
 vi.mock('@/components/common/DateDistance', () => ({ DateDistance: () => null }));
@@ -30,6 +38,7 @@ const row = {
   id: 'visit-1',
   sessionId: 'session-1',
   entryUrl: 'example.com/',
+  startedAt: '2026-12-10T19:30:00Z',
   createdAt: '2026-01-01T00:00:00Z',
 };
 
@@ -81,6 +90,26 @@ describe('ReplaysTable distinct ID column', () => {
     render(<ReplaysTable websiteId="website-1" data={[{ ...row, distinctIds: [] }]} />);
 
     expect(screen.queryByRole('link', { name: 'Pit' })).not.toBeInTheDocument();
+    expect(screen.getByText('—')).toBeInTheDocument();
+  });
+});
+
+describe('ReplaysTable date column', () => {
+  test('shows when the replay started in the selected timezone', () => {
+    render(<ReplaysTable websiteId="website-1" data={[{ ...row, distinctIds: ['a'] }]} />);
+
+    expect(screen.getByText('date')).toBeInTheDocument();
+    expect(screen.getByText('Dec 10, 2026 2:30 PM')).toBeInTheDocument();
+  });
+
+  test('shows a dash when the start time is missing', () => {
+    render(
+      <ReplaysTable
+        websiteId="website-1"
+        data={[{ ...row, startedAt: undefined, distinctIds: ['a'] }]}
+      />,
+    );
+
     expect(screen.getByText('—')).toBeInTheDocument();
   });
 });
