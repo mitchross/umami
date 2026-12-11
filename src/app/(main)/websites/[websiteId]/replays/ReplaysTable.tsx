@@ -12,7 +12,7 @@ import { Avatar } from '@/components/common/Avatar';
 import { DateDistance } from '@/components/common/DateDistance';
 import Link from '@/components/common/Link';
 import { TypeIcon } from '@/components/common/TypeIcon';
-import { useFormat, useMessages, useNavigation } from '@/components/hooks';
+import { useFormat, useMessages, useNavigation, useTimezone } from '@/components/hooks';
 import { clearReplays, setReplays } from '@/store/replays';
 import { ReplayDistinctIds } from './ReplayDistinctIds';
 import { ReplayThumbnail } from './ReplayThumbnail';
@@ -27,6 +27,7 @@ function formatDuration(ms: number) {
 export function ReplaysTable({ websiteId, ...props }: DataTableProps & { websiteId: string }) {
   const { t, labels } = useMessages();
   const { formatValue } = useFormat();
+  const { formatTimezoneDate } = useTimezone();
   const { router, updateParams } = useNavigation();
 
   useEffect(() => {
@@ -93,6 +94,9 @@ export function ReplaysTable({ websiteId, ...props }: DataTableProps & { website
       </DataColumn>
       <DataColumn id="distinctIds" label={t(labels.distinctId)} width="200px">
         {(row: any) => <ReplayDistinctIds distinctIds={row.distinctIds} />}
+      </DataColumn>
+      <DataColumn id="startedAt" label={t(labels.date)} width="180px">
+        {(row: any) => (row.startedAt ? formatTimezoneDate(row.startedAt, 'PP p') : '—')}
       </DataColumn>
       <DataColumn id="duration" label={t(labels.duration)} width="100px">
         {(row: any) => formatDuration(row.duration || 0)}

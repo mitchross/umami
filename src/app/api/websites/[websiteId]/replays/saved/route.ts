@@ -4,7 +4,7 @@ import { json, unauthorized } from '@/lib/response';
 import { pagingParams, searchParams } from '@/lib/schema';
 import { canViewAuthenticatedWebsite } from '@/permissions';
 import { getSavedReplays } from '@/queries/prisma/sessionReplay';
-import { getReplayDistinctIds } from '@/queries/sql';
+import { getReplayDistinctIds, getReplayStartTimes } from '@/queries/sql';
 
 export async function GET(
   request: Request,
@@ -28,13 +28,18 @@ export async function GET(
   }
 
   const data = await getSavedReplays(websiteId, query);
-  const distinctIds = await getReplayDistinctIds(
-    websiteId,
-    data.data.map(({ visitId }) => visitId),
-  );
+  const visitIds = data.data.map(({ visitId }) => visitId);
+  const [distinctIds, startTimes] = await Promise.all([
+    getReplayDistinctIds(websiteId, visitIds),
+    getReplayStartTimes(websiteId, visitIds),
+  ]);
 
   return json({
     ...data,
-    data: data.data.map(row => ({ ...row, distinctIds: distinctIds[row.visitId] })),
+    data: data.data.map(row => ({
+      ...row,
+      distinctIds: distinctIds[row.visitId],
+      startedAt: startTimes[row.visitId] ?? null,
+    })),
   });
 }

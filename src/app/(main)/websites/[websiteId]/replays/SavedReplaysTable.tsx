@@ -1,15 +1,15 @@
 import { Button, DataColumn, DataTable, type DataTableProps, Icon } from '@umami/react-zen';
 import { Play } from 'lucide-react';
-import { DateDistance } from '@/components/common/DateDistance';
-import { useMessages, useNavigation } from '@/components/hooks';
-
 import { useEffect } from 'react';
+import { DateDistance } from '@/components/common/DateDistance';
+import { useMessages, useNavigation, useTimezone } from '@/components/hooks';
 import { clearReplays, setReplays } from '@/store/replays';
 import { ReplayDistinctIds } from './ReplayDistinctIds';
 
 export function SavedReplaysTable({ websiteId, ...props }: DataTableProps & { websiteId: string }) {
   const { t, labels } = useMessages();
   const { router, updateParams } = useNavigation();
+  const { formatTimezoneDate } = useTimezone();
 
   useEffect(() => {
     setReplays(websiteId, 'saved', props.data || []);
@@ -32,6 +32,9 @@ export function SavedReplaysTable({ websiteId, ...props }: DataTableProps & { we
         )}
       </DataColumn>
       <DataColumn id="name" label={t(labels.name)} />
+      <DataColumn id="startedAt" label={t(labels.date)} width="180px">
+        {(row: any) => (row.startedAt ? formatTimezoneDate(row.startedAt, 'PP p') : '—')}
+      </DataColumn>
       <DataColumn id="distinctIds" label={t(labels.distinctId)} width="200px">
         {(row: any) => <ReplayDistinctIds distinctIds={row.distinctIds} />}
       </DataColumn>
