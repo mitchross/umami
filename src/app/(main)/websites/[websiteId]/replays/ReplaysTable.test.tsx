@@ -21,6 +21,7 @@ vi.mock('@/components/hooks', async () => {
       ),
     }),
     useNavigation: () => ({
+      query: {},
       router: { push },
       updateParams: (params: Record<string, string>) => `?${new URLSearchParams(params)}`,
     }),
@@ -111,5 +112,31 @@ describe('ReplaysTable date column', () => {
     );
 
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+});
+
+describe('ReplaysTable sorting', () => {
+  test('sorts numbers largest first on the first click', async () => {
+    push.mockClear();
+    const { user } = render(
+      <ReplaysTable websiteId="website-1" data={[{ ...row, distinctIds: ['a'] }]} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'duration' }));
+
+    expect(push).toHaveBeenCalledWith('?orderBy=duration&sortDescending=true&page=1');
+  });
+
+  test('sorts text A to Z on the first click', async () => {
+    push.mockClear();
+    const { user } = render(
+      <ReplaysTable websiteId="website-1" data={[{ ...row, distinctIds: ['a'] }]} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'browser' }));
+
+    const url = push.mock.calls[0][0] as string;
+    expect(url).toContain('orderBy=browser');
+    expect(url).not.toContain('sortDescending=true');
   });
 });

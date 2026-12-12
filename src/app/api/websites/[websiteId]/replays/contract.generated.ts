@@ -370,6 +370,23 @@ const operation1 = defineOperation({
         },
         description: 'Search text used to filter results.',
       },
+      {
+        name: 'orderBy',
+        in: 'query',
+        required: false,
+        schema: {},
+        description: 'Field to sort the results by.',
+      },
+      {
+        name: 'sortDescending',
+        in: 'query',
+        required: false,
+        schema: {
+          type: 'string',
+          enum: ['true', 'false'],
+        },
+        description: 'Whether to sort results in descending order.',
+      },
     ],
     responses: {
       '200': {

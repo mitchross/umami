@@ -57,6 +57,46 @@ describe('getSessionReplays', () => {
     expect(params.minDurationMs).toBe(5000);
   });
 
+  describe('sorting', () => {
+    test('orders by newest recording when no sort is given', async () => {
+      await getSessionReplays('website-1', {} as any);
+
+      const [sql, , filters] = pagedRawQueryMock.mock.calls[0];
+
+      expect(sql).toMatch(/order by "createdAt" desc\s*$/);
+      expect(filters.orderBy).toBeUndefined();
+    });
+
+    test('orders by an allowed column, then newest recording', async () => {
+      await getSessionReplays('website-1', { orderBy: 'duration', sortDescending: true } as any);
+
+      const [sql, , filters] = pagedRawQueryMock.mock.calls[0];
+
+      expect(sql).toContain('order by "duration" desc nulls last, "createdAt" desc');
+      // pagedRawQuery would append a second order by.
+      expect(filters.orderBy).toBeUndefined();
+    });
+
+    test('ignores a column that is not in the allow list', async () => {
+      await getSessionReplays('website-1', { orderBy: '1; drop table session' } as any);
+
+      const sql: string = pagedRawQueryMock.mock.calls[0][0];
+
+      expect(sql).not.toContain('drop table');
+      expect(sql).toMatch(/order by "createdAt" desc\s*$/);
+    });
+
+    test('uses unquoted aliases on clickhouse', async () => {
+      db.current = 'clickhouse';
+      await getSessionReplays('website-1', { orderBy: 'browser' } as any);
+
+      const [sql, , filters] = clickhousePagedRawQueryMock.mock.calls[0];
+
+      expect(sql).toContain('order by browser asc nulls last, createdAt desc');
+      expect(filters.orderBy).toBeUndefined();
+    });
+  });
+
   describe('clickhouse entry page lookup', () => {
     const pagesSubquery = () => {
       const sql: string = clickhousePagedRawQueryMock.mock.calls[0][0];
