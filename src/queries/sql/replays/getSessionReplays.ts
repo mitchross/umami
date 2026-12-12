@@ -5,6 +5,32 @@ import type { PageResult, QueryFilters, SessionReplaySummary } from '@/lib/types
 
 const FUNCTION_NAME = 'getSessionReplays';
 
+// Each key is a select alias; only these reach the SQL, so orderBy is never raw input.
+export const REPLAY_SORT_KEYS = [
+  'entryUrl',
+  'pageCount',
+  'startedAt',
+  'duration',
+  'eventCount',
+  'country',
+  'browser',
+  'os',
+  'device',
+  'createdAt',
+] as const;
+
+function getOrderQuery(filters: QueryFilters, quote: (alias: string) => string) {
+  const { orderBy, sortDescending } = filters;
+  const key = REPLAY_SORT_KEYS.find(k => k === orderBy);
+  const latest = `${quote('createdAt')} desc`;
+
+  if (!key) {
+    return `order by ${latest}`;
+  }
+
+  return `order by ${quote(key)} ${sortDescending ? 'desc' : 'asc'} nulls last, ${latest}`;
+}
+
 export function getSessionReplays(
   ...args: [websiteId: string, filters: QueryFilters, sessionId?: string]
 ): Promise<PageResult<SessionReplaySummary[]>> {
@@ -95,10 +121,11 @@ async function relationalQuery(websiteId: string, filters: QueryFilters, session
       session.country,
       session.city
     ${havingQuery}
-    order by max(sr.created_at) desc
+    ${getOrderQuery(filters, alias => `"${alias}"`)}
     `,
     { ...queryParams, sessionId, minDurationMs },
-    filters,
+    // The query orders itself; pagedRawQuery would append a second order by.
+    { ...filters, orderBy: undefined },
     FUNCTION_NAME,
   );
 }
@@ -183,10 +210,10 @@ async function clickhouseQuery(websiteId: string, filters: QueryFilters, session
     ${sessionFilter}
     group by session_replay.visit_id, session_replay.session_id, session_replay.website_id, website_event.browser, website_event.os, website_event.device, website_event.country, website_event.city
     ${havingQuery}
-    order by max(created_at) desc
+    ${getOrderQuery(filters, alias => alias)}
     `,
     { ...queryParams, sessionId, minDurationMs },
-    filters,
+    { ...filters, orderBy: undefined },
     FUNCTION_NAME,
   );
 }

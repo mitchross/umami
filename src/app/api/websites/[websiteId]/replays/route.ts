@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { isRelationalOnly } from '@/lib/db';
 import { getQueryFilters, parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
@@ -6,10 +7,11 @@ import {
   pagingParams,
   replayParams,
   searchParams,
+  sortingParams,
   withDateRange,
 } from '@/lib/schema';
 import { canDeleteWebsite, canViewAuthenticatedWebsite } from '@/permissions';
-import { getReplayDistinctIds, getSessionReplays } from '@/queries/sql';
+import { getReplayDistinctIds, getSessionReplays, REPLAY_SORT_KEYS } from '@/queries/sql';
 
 export async function GET(
   request: Request,
@@ -20,6 +22,8 @@ export async function GET(
     ...replayParams,
     ...pagingParams,
     ...searchParams,
+    ...sortingParams,
+    orderBy: z.enum(REPLAY_SORT_KEYS).optional(),
   });
 
   const { auth, query, error } = await parseRequest(request, schema);
