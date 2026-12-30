@@ -1,7 +1,7 @@
-ARG NODE_IMAGE_VERSION="22.23.5-alpine"
-ARG PNPM_VERSION="12.3.4"
+ARG NODE_IMAGE_VERSION="26.15.1-alpine"
+ARG PNPM_VERSION="12.31.0"
 # Keep in sync with the prisma/@prisma/* versions in package.json
-ARG PRISMA_VERSION="7.10.0"
+ARG PRISMA_VERSION="7.10.1"
 
 # Install dependencies only when needed
 FROM node:${NODE_IMAGE_VERSION} AS deps
